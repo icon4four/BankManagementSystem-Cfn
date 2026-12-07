@@ -1,0 +1,2262 @@
+AWSTemplateFormatVersion: 2010-09-09
+Description: >
+  Serverless Bank Management System built using AWS SAM, Lambda, API Gateway,
+  Cognito and DynamoDB.
+Outputs:
+  CustomersTableName:
+    Description: Customers DynamoDB Table
+    Value:
+      Ref: CustomersTable
+  AccountsTableName:
+    Description: Accounts DynamoDB Table
+    Value:
+      Ref: AccountsTable
+  TransactionsTableName:
+    Description: Transactions DynamoDB Table
+    Value:
+      Ref: TransactionsTable
+  NotificationsTableName:
+    Description: Notifications DynamoDB Table
+    Value:
+      Ref: NotificationsTable
+  PendingMaintenancesTableName:
+    Description: Pending Maintenances DynamoDB Table
+    Value:
+      Ref: PendingMaintenancesTable
+  BankUserPoolId:
+    Description: Cognito User Pool ID
+    Value:
+      Ref: BankUserPool
+  BankUserPoolClientId:
+    Description: Cognito App Client ID
+    Value:
+      Ref: BankUserPoolClient
+  AdminGroupName:
+    Description: Cognito Administrator Group
+    Value:
+      Ref: AdminUserGroup
+  CustomerGroupName:
+    Description: Cognito Customer Group
+    Value:
+      Ref: CustomerUserGroup
+  CreateCustomerFunctionArn:
+    Description: Create Customer Lambda ARN
+    Value:
+      Fn::GetAtt:
+        - CreateCustomerFunction
+        - Arn
+  GetCustomersFunctionArn:
+    Description: Get Customers Lambda ARN
+    Value:
+      Fn::GetAtt:
+        - GetCustomersFunction
+        - Arn
+  GetCustomerByIdFunctionArn:
+    Description: Get Customer By ID Lambda ARN
+    Value:
+      Fn::GetAtt:
+        - GetCustomerByIdFunction
+        - Arn
+  EditCustomerFunctionArn:
+    Description: Edit Customer Lambda ARN
+    Value:
+      Fn::GetAtt:
+        - EditCustomerFunction
+        - Arn
+  DeleteCustomerFunctionArn:
+    Description: Delete Customer Lambda ARN
+    Value:
+      Fn::GetAtt:
+        - DeleteCustomerFunction
+        - Arn
+  LoginCustomerFunctionArn:
+    Description: Login Customer Lambda ARN
+    Value:
+      Fn::GetAtt:
+        - LoginCustomerFunction
+        - Arn
+  CreateAccountFunctionArn:
+    Description: Create Account Lambda ARN
+    Value:
+      Fn::GetAtt:
+        - CreateAccountFunction
+        - Arn
+  GetAccountsFunctionArn:
+    Description: Get Accounts Lambda ARN
+    Value:
+      Fn::GetAtt:
+        - GetAccountsFunction
+        - Arn
+  BankManagementApiId:
+    Description: Bank Management API Gateway ID
+    Value:
+      Ref: BankManagementApi
+  BankManagementApiUrl:
+    Description: Bank Management API Gateway Invoke URL
+    Value:
+      Fn::Sub:
+        - https://${ApiId}.execute-api.${AWS::Region}.amazonaws.com/prod
+        - ApiId:
+            Ref: BankManagementApi
+Resources:
+  GetTransactionsFunctionGetTransactionsPermissionprod:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: GetTransactionsFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub:
+          - arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/GET/transactions
+          - __ApiId__:
+              Ref: BankManagementApi
+            __Stage__: "*"
+  DeleteCustomerFunction:
+    Type: AWS::Lambda::Function
+    # Metadata:
+      # BuildMethod: esbuild
+      # BuildProperties:
+      #   Bundle: true
+      #   EntryPoints:
+      #     - src/lambda/customers/deleteCustomer.ts
+      #   Format: cjs
+      #   Minify: false
+      #   Sourcemap: true
+      #   Target: es2022
+      # SamResourceId: DeleteCustomerFunction
+    Properties:
+      Code:
+        S3Bucket: bank-management-cfn-artifacts-2026
+        S3Key: lambda-packages/DeleteCustomer.zip
+      FunctionName: DeleteCustomer
+      Handler: deleteCustomer.handler
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - DeleteCustomerFunctionRole
+          - Arn
+      Runtime: nodejs24.x
+      Timeout: 30
+      Environment:
+        Variables:
+          CUSTOMERS_TABLE:
+            Ref: CustomersTable
+          ACCOUNTS_TABLE:
+            Ref: AccountsTable
+          SES_FROM_EMAIL: demobank.notifications@gmail.com
+          NODE_OPTIONS: " --enable-source-maps"
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+      Architectures:
+        - x86_64
+  EditCustomerFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Action:
+              - sts:AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: EditCustomerFunctionRolePolicy0
+          PolicyDocument:
+            Statement:
+              - Action:
+                  - dynamodb:GetItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:PutItem
+                  - dynamodb:Scan
+                  - dynamodb:Query
+                  - dynamodb:UpdateItem
+                  - dynamodb:BatchWriteItem
+                  - dynamodb:BatchGetItem
+                  - dynamodb:DescribeTable
+                  - dynamodb:ConditionCheckItem
+                Effect: Allow
+                Resource:
+                  - Fn::Sub:
+                      - arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}
+                      - tableName:
+                          Ref: CustomersTable
+                  - Fn::Sub:
+                      - arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}/index/*
+                      - tableName:
+                          Ref: CustomersTable
+        - PolicyName: EditCustomerFunctionRolePolicy1
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ses:SendEmail
+                Resource:
+                  Fn::Sub: arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/demobank.notifications@gmail.com
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+  AccountMaintenanceFunctionMonthlyAccountMaintenancePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: AccountMaintenanceFunction
+      Principal: events.amazonaws.com
+      SourceArn:
+        Fn::GetAtt:
+          - AccountMaintenanceFunctionMonthlyAccountMaintenance
+          - Arn
+  RSAPrivateKeySecret:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: BankManagement/RSA/PrivateKey
+      Description: RSA private key used by customer registration and login Lambdas.
+      GenerateSecretString:
+        SecretStringTemplate: '{"privateKey":"PENDING_UPLOAD"}'
+        GenerateStringKey: bootstrap
+        PasswordLength: 32
+        ExcludePunctuation: true
+    # Metadata:
+    #   SamResourceId: RSAPrivateKeySecret
+  LoginCustomerFunctionLoginCustomerPermissionprod:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: LoginCustomerFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub:
+          - arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/POST/login
+          - __ApiId__:
+              Ref: BankManagementApi
+            __Stage__: "*"
+  GetTransactionByAccountFunction:
+    Type: AWS::Lambda::Function
+    # Metadata:
+    #   BuildMethod: esbuild
+    #   BuildProperties:
+    #     Bundle: true
+    #     EntryPoints:
+    #       - src/lambda/transactions/GetTransactionByAccount.ts
+    #     Format: cjs
+    #     Minify: false
+    #     Sourcemap: true
+    #     Target: es2022
+    #   SamResourceId: GetTransactionByAccountFunction
+    Properties:
+      Code:
+        S3Bucket: bank-management-cfn-artifacts-2026
+        S3Key: lambda-packages/GetTransactionByAccount.zip
+      FunctionName: GetTransactionByAccount
+      Handler: getTransactionByAccount.handler
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - GetTransactionByAccountFunctionRole
+          - Arn
+      Runtime: nodejs24.x
+      Timeout: 30
+      Environment:
+        Variables:
+          TRANSACTIONS_TABLE:
+            Ref: TransactionsTable
+          NODE_OPTIONS: " --enable-source-maps"
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+      Architectures:
+        - x86_64
+  PendingMaintenancesTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: pendingmaintenances
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: accountId
+          AttributeType: N
+        - AttributeName: customerId
+          AttributeType: N
+      KeySchema:
+        - AttributeName: accountId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: CustomerIdIndex
+          KeySchema:
+            - AttributeName: customerId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+    # Metadata:
+    #   SamResourceId: PendingMaintenancesTable
+  GetAccountsFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Action:
+              - sts:AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: GetAccountsFunctionRolePolicy0
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Query
+                Resource:
+                  - Fn::Sub: ${CustomersTable.Arn}/index/CognitoSubIndex
+                  - Fn::Sub: ${AccountsTable.Arn}/index/CustomerIdIndex
+              - Effect: Allow
+                Action:
+                  - dynamodb:Scan
+                Resource:
+                  Fn::GetAtt:
+                    - AccountsTable
+                    - Arn
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+  EditAccountFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Action:
+              - sts:AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: EditAccountFunctionRolePolicy0
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                Resource:
+                  Fn::GetAtt:
+                    - AccountsTable
+                    - Arn
+        - PolicyName: EditAccountFunctionRolePolicy1
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ses:SendEmail
+                Resource:
+                  Fn::Sub: arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/demobank.notifications@gmail.com
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+  DeleteAccountFunction:
+    Type: AWS::Lambda::Function
+    # Metadata:
+    #   BuildMethod: esbuild
+    #   BuildProperties:
+    #     Bundle: true
+    #     EntryPoints:
+    #       - src/lambda/accounts/DeleteAccount.ts
+    #     Format: cjs
+    #     Minify: false
+    #     Target: es2022
+    #   SamResourceId: DeleteAccountFunction
+    Properties:
+      Code:
+        S3Bucket: bank-management-cfn-artifacts-2026
+        S3Key: lambda-packages/DeleteAccount.zip
+      FunctionName: DeleteAccount
+      Handler: deleteAccount.handler
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - DeleteAccountFunctionRole
+          - Arn
+      Runtime: nodejs24.x
+      Timeout: 30
+      Environment:
+        Variables:
+          ACCOUNTS_TABLE:
+            Ref: AccountsTable
+          CUSTOMERS_TABLE:
+            Ref: CustomersTable
+          SES_FROM_EMAIL: demobank.notifications@gmail.com
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+      Architectures:
+        - x86_64
+  TransactionsFunctionTransactionsPermissionprod:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: TransactionsFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub:
+          - arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/POST/transactions
+          - __ApiId__:
+              Ref: BankManagementApi
+            __Stage__: "*"
+  EditCustomerFunctionEditCustomerPermissionprod:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: EditCustomerFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub:
+          - arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/PUT/customers/*
+          - __ApiId__:
+              Ref: BankManagementApi
+            __Stage__: "*"
+  NotificationsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: notifications
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: notificationId
+          AttributeType: N
+        - AttributeName: customerId
+          AttributeType: N
+      KeySchema:
+        - AttributeName: notificationId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: CustomerIdIndex
+          KeySchema:
+            - AttributeName: customerId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+    # Metadata:
+    #   SamResourceId: NotificationsTable
+  EditAccountFunctionEditAccountPermissionprod:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: EditAccountFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub:
+          - arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/PUT/accounts/*
+          - __ApiId__:
+              Ref: BankManagementApi
+            __Stage__: "*"
+  BankUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: BankManagementAppClient
+      UserPoolId:
+        Ref: BankUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      PreventUserExistenceErrors: ENABLED
+    # Metadata:
+    #   SamResourceId: BankUserPoolClient
+  GetCustomerByIdFunctionGetCustomerByIdPermissionprod:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: GetCustomerByIdFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub:
+          - arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/GET/customers/*
+          - __ApiId__:
+              Ref: BankManagementApi
+            __Stage__: "*"
+  GetCustomersFunctionGetCustomersPermissionprod:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: GetCustomersFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub:
+          - arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/GET/customers
+          - __ApiId__:
+              Ref: BankManagementApi
+            __Stage__: "*"
+  TransactionsFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Action:
+              - sts:AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: TransactionsFunctionRolePolicy0
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Scan
+                  - dynamodb:PutItem
+                Resource:
+                  Fn::GetAtt:
+                    - TransactionsTable
+                    - Arn
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                Resource:
+                  Fn::GetAtt:
+                    - AccountsTable
+                    - Arn
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource:
+                  Fn::GetAtt:
+                    - CustomersTable
+                    - Arn
+              - Effect: Allow
+                Action:
+                  - ses:SendEmail
+                Resource:
+                  Fn::Sub: arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/demobank.notifications@gmail.com
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+  AccountMaintenanceFunction:
+    Type: AWS::Lambda::Function
+    # Metadata:
+    #   BuildMethod: esbuild
+    #   BuildProperties:
+    #     Bundle: true
+    #     EntryPoints:
+    #       - src/lambda/maintenance/AccountMaintenance.ts
+    #     Format: cjs
+    #     Minify: false
+    #     Sourcemap: true
+    #     Target: es2022
+    #    SamResourceId: BankUserPoolClient
+    Properties:
+      Code:
+        S3Bucket: bank-management-cfn-artifacts-2026
+        S3Key: lambda-packages/AccountMaintenance.zip
+      FunctionName: AccountMaintenance
+      Handler: accountMaintenance.handler
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - AccountMaintenanceFunctionRole
+          - Arn
+      Runtime: nodejs24.x
+      Timeout: 30
+      Environment:
+        Variables:
+          ACCOUNTS_TABLE:
+            Ref: AccountsTable
+          TRANSACTIONS_TABLE:
+            Ref: TransactionsTable
+          PENDING_MAINTENANCES_TABLE:
+            Ref: PendingMaintenancesTable
+          CUSTOMERS_TABLE:
+            Ref: CustomersTable
+          SES_FROM_EMAIL: demobank.notifications@gmail.com
+          NODE_OPTIONS: " --enable-source-maps"
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+      Architectures:
+        - x86_64
+  CreateCustomerFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Action:
+              - sts:AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: CreateCustomerFunctionRolePolicy0
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Scan
+                  - dynamodb:PutItem
+                Resource:
+                  Fn::GetAtt:
+                    - CustomersTable
+                    - Arn
+              - Effect: Allow
+                Action:
+                  - cognito-idp:AdminConfirmSignUp
+                  - cognito-idp:AdminAddUserToGroup
+                Resource:
+                  Fn::GetAtt:
+                    - BankUserPool
+                    - Arn
+              - Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                Resource:
+                  Ref: RSAPrivateKeySecret
+        - PolicyName: CreateCustomerFunctionRolePolicy1
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ses:SendEmail
+                Resource:
+                  Fn::Sub: arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/demobank.notifications@gmail.com
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+  CustomersTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: customers
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: customerId
+          AttributeType: N
+        - AttributeName: cognitoSub
+          AttributeType: S
+      KeySchema:
+        - AttributeName: customerId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: CognitoSubIndex
+          KeySchema:
+            - AttributeName: cognitoSub
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+    # Metadata:
+    #   SamResourceId: CustomersTable
+  CreateAccountFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Action:
+              - sts:AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: CreateAccountFunctionRolePolicy0
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Scan
+                  - dynamodb:PutItem
+                Resource:
+                  Fn::GetAtt:
+                    - AccountsTable
+                    - Arn
+        - PolicyName: CreateAccountFunctionRolePolicy1
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ses:SendEmail
+                Resource:
+                  Fn::Sub: arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/demobank.notifications@gmail.com
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+  GetAccountByIdFunction:
+    Type: AWS::Lambda::Function
+    # Metadata:
+    #   BuildMethod: esbuild
+    #   BuildProperties:
+    #     Bundle: true
+    #     EntryPoints:
+    #       - src/lambda/accounts/GetAccountById.ts
+    #     Format: cjs
+    #     Minify: false
+    #     Target: es2022
+    #   SamResourceId: GetAccountByIdFunction
+    Properties:
+      Code:
+        S3Bucket: bank-management-cfn-artifacts-2026
+        S3Key: lambda-packages/GetAccountById.zip
+      FunctionName: GetAccountById
+      Handler: getAccountById.handler
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - GetAccountByIdFunctionRole
+          - Arn
+      Runtime: nodejs24.x
+      Timeout: 30
+      Environment:
+        Variables:
+          ACCOUNTS_TABLE:
+            Ref: AccountsTable
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+      Architectures:
+        - x86_64
+  CreateAccountFunction:
+    Type: AWS::Lambda::Function
+    # Metadata:
+    #   BuildMethod: esbuild
+    #   BuildProperties:
+    #     Bundle: true
+    #     EntryPoints:
+    #       - src/lambda/accounts/createAccount.ts
+    #     Format: cjs
+    #     Minify: false
+    #     Sourcemap: true
+    #     Target: es2022
+    #   SamResourceId: CreateAccountFunction
+    Properties:
+      Code:
+        S3Bucket: bank-management-cfn-artifacts-2026
+        S3Key: lambda-packages/CreateAccount.zip
+      FunctionName: CreateAccount
+      Handler: createAccount.handler
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - CreateAccountFunctionRole
+          - Arn
+      Runtime: nodejs24.x
+      Timeout: 30
+      Environment:
+        Variables:
+          ACCOUNTS_TABLE:
+            Ref: AccountsTable
+          SES_FROM_EMAIL: demobank.notifications@gmail.com
+          NODE_OPTIONS: " --enable-source-maps"
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+      Architectures:
+        - x86_64
+  DeleteAccountFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Action:
+              - sts:AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: DeleteAccountFunctionRolePolicy0
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                Resource:
+                  Fn::GetAtt:
+                    - AccountsTable
+                    - Arn
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource:
+                  Fn::GetAtt:
+                    - CustomersTable
+                    - Arn
+        - PolicyName: DeleteAccountFunctionRolePolicy1
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ses:SendEmail
+                Resource:
+                  Fn::Sub: arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/demobank.notifications@gmail.com
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+  CreateAccountFunctionCreateAccountPermissionprod:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: CreateAccountFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub:
+          - arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/POST/accounts
+          - __ApiId__:
+              Ref: BankManagementApi
+            __Stage__: "*"
+  CreateCustomerFunction:
+    Type: AWS::Lambda::Function
+    # Metadata:
+    #   BuildMethod: esbuild
+    #   BuildProperties:
+    #     Bundle: true
+    #     EntryPoints:
+    #       - src/lambda/customers/createCustomer.ts
+    #     Format: cjs
+    #     Minify: false
+    #     Sourcemap: true
+    #     Target: es2022
+    #   SamResourceId: CreateCustomerFunction
+    Properties:
+      Code:
+        S3Bucket: bank-management-cfn-artifacts-2026
+        S3Key: lambda-packages/CreateCustomer.zip
+      FunctionName: CreateCustomer
+      Handler: createCustomer.handler
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - CreateCustomerFunctionRole
+          - Arn
+      Runtime: nodejs24.x
+      Timeout: 30
+      Environment:
+        Variables:
+          CUSTOMERS_TABLE:
+            Ref: CustomersTable
+          COGNITO_APP_CLIENT_ID:
+            Ref: BankUserPoolClient
+          USER_POOL_ID:
+            Ref: BankUserPool
+          RSA_PRIVATE_KEY_SECRET_ARN:
+            Ref: RSAPrivateKeySecret
+          SES_FROM_EMAIL: demobank.notifications@gmail.com
+          NODE_OPTIONS: " --enable-source-maps"
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+      Architectures:
+        - x86_64
+  TransactionsFunction:
+    Type: AWS::Lambda::Function
+    # Metadata:
+    #   BuildMethod: esbuild
+    #   BuildProperties:
+    #     Bundle: true
+    #     EntryPoints:
+    #       - src/lambda/transactions/Transactions.ts
+    #     Format: cjs
+    #     Minify: false
+    #     Sourcemap: true
+    #     Target: es2022
+    #   SamResourceId: TransactionsFunction
+    Properties:
+      Code:
+        S3Bucket: bank-management-cfn-artifacts-2026
+        S3Key: lambda-packages/Transactions.zip
+      FunctionName: Transactions
+      Handler: transactions.handler
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - TransactionsFunctionRole
+          - Arn
+      Runtime: nodejs24.x
+      Timeout: 30
+      Environment:
+        Variables:
+          TRANSACTIONS_TABLE:
+            Ref: TransactionsTable
+          ACCOUNTS_TABLE:
+            Ref: AccountsTable
+          CUSTOMERS_TABLE:
+            Ref: CustomersTable
+          SES_FROM_EMAIL: demobank.notifications@gmail.com
+          NODE_OPTIONS: " --enable-source-maps"
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+      Architectures:
+        - x86_64
+  GetAccountsFunctionGetAccountsPermissionprod:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: GetAccountsFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub:
+          - arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/GET/accounts
+          - __ApiId__:
+              Ref: BankManagementApi
+            __Stage__: "*"
+  TransactionsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: transactions
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: transactionId
+          AttributeType: N
+        - AttributeName: accountId
+          AttributeType: N
+      KeySchema:
+        - AttributeName: transactionId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: AccountIdIndex
+          KeySchema:
+            - AttributeName: accountId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+    # Metadata:
+    #   SamResourceId: TransactionsTable
+  GetTransactionByIdFunction:
+    Type: AWS::Lambda::Function
+    # Metadata:
+    #   BuildMethod: esbuild
+    #   BuildProperties:
+    #     Bundle: true
+    #     EntryPoints:
+    #       - src/lambda/transactions/GetTransactionById.ts
+    #     Format: cjs
+    #     Minify: false
+    #     Sourcemap: true
+    #     Target: es2022
+    #   SamResourceId: GetTransactionByIdFunction
+    Properties:
+      Code:
+        S3Bucket: bank-management-cfn-artifacts-2026
+        S3Key: lambda-packages/GetTransactionById.zip
+      FunctionName: GetTransactionById
+      Handler: getTransactionById.handler
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - GetTransactionByIdFunctionRole
+          - Arn
+      Runtime: nodejs24.x
+      Timeout: 30
+      Environment:
+        Variables:
+          TRANSACTIONS_TABLE:
+            Ref: TransactionsTable
+          NODE_OPTIONS: " --enable-source-maps"
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+      Architectures:
+        - x86_64
+  GetCustomersFunction:
+    Type: AWS::Lambda::Function
+    # Metadata:
+    #   BuildMethod: esbuild
+    #   BuildProperties:
+    #     Bundle: true
+    #     EntryPoints:
+    #       - src/lambda/customers/getCustomers.ts
+    #     Format: cjs
+    #     Minify: false
+    #     Sourcemap: true
+    #     Target: es2022
+    #   SamResourceId: GetCustomersFunction
+    Properties:
+      Code:
+        S3Bucket: bank-management-cfn-artifacts-2026
+        S3Key: lambda-packages/GetCustomers.zip
+      FunctionName: GetCustomers
+      Handler: getCustomers.handler
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - GetCustomersFunctionRole
+          - Arn
+      Runtime: nodejs24.x
+      Timeout: 30
+      Environment:
+        Variables:
+          CUSTOMERS_TABLE:
+            Ref: CustomersTable
+          NODE_OPTIONS: " --enable-source-maps"
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+      Architectures:
+        - x86_64
+  AccountMaintenanceFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Action:
+              - sts:AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: AccountMaintenanceFunctionRolePolicy0
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Scan
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                Resource:
+                  Fn::GetAtt:
+                    - AccountsTable
+                    - Arn
+              - Effect: Allow
+                Action:
+                  - dynamodb:Scan
+                  - dynamodb:Query
+                  - dynamodb:PutItem
+                Resource:
+                  - Fn::GetAtt:
+                      - TransactionsTable
+                      - Arn
+                  - Fn::Sub: ${TransactionsTable.Arn}/index/AccountIdIndex
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                Resource:
+                  Fn::GetAtt:
+                    - PendingMaintenancesTable
+                    - Arn
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource:
+                  Fn::GetAtt:
+                    - CustomersTable
+                    - Arn
+        - PolicyName: AccountMaintenanceFunctionRolePolicy1
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ses:SendEmail
+                Resource:
+                  Fn::Sub: arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/demobank.notifications@gmail.com
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+  GetTransactionByIdFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Action:
+              - sts:AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: GetTransactionByIdFunctionRolePolicy0
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource:
+                  Fn::GetAtt:
+                    - TransactionsTable
+                    - Arn
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+  DeleteCustomerFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Action:
+              - sts:AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: DeleteCustomerFunctionRolePolicy0
+          PolicyDocument:
+            Statement:
+              - Action:
+                  - dynamodb:GetItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:PutItem
+                  - dynamodb:Scan
+                  - dynamodb:Query
+                  - dynamodb:UpdateItem
+                  - dynamodb:BatchWriteItem
+                  - dynamodb:BatchGetItem
+                  - dynamodb:DescribeTable
+                  - dynamodb:ConditionCheckItem
+                Effect: Allow
+                Resource:
+                  - Fn::Sub:
+                      - arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}
+                      - tableName:
+                          Ref: CustomersTable
+                  - Fn::Sub:
+                      - arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}/index/*
+                      - tableName:
+                          Ref: CustomersTable
+        - PolicyName: DeleteCustomerFunctionRolePolicy1
+          PolicyDocument:
+            Statement:
+              - Action:
+                  - dynamodb:GetItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:PutItem
+                  - dynamodb:Scan
+                  - dynamodb:Query
+                  - dynamodb:UpdateItem
+                  - dynamodb:BatchWriteItem
+                  - dynamodb:BatchGetItem
+                  - dynamodb:DescribeTable
+                  - dynamodb:ConditionCheckItem
+                Effect: Allow
+                Resource:
+                  - Fn::Sub:
+                      - arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}
+                      - tableName:
+                          Ref: AccountsTable
+                  - Fn::Sub:
+                      - arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}/index/*
+                      - tableName:
+                          Ref: AccountsTable
+        - PolicyName: DeleteCustomerFunctionRolePolicy2
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ses:SendEmail
+                Resource:
+                  Fn::Sub: arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/demobank.notifications@gmail.com
+        - PolicyName: DeleteCustomerFunctionRolePolicy3
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Query
+                Resource:
+                  Fn::Sub: ${AccountsTable.Arn}/index/CustomerIdIndex
+              - Effect: Allow
+                Action:
+                  - dynamodb:TransactWriteItems
+                Resource:
+                  - Fn::GetAtt:
+                      - CustomersTable
+                      - Arn
+                  - Fn::GetAtt:
+                      - AccountsTable
+                      - Arn
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+  GetAccountByIdFunctionGetAccountByIdPermissionprod:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: GetAccountByIdFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub:
+          - arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/GET/accounts/*
+          - __ApiId__:
+              Ref: BankManagementApi
+            __Stage__: "*"
+  AccountsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: accounts
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: accountId
+          AttributeType: N
+        - AttributeName: customerId
+          AttributeType: N
+      KeySchema:
+        - AttributeName: accountId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: CustomerIdIndex
+          KeySchema:
+            - AttributeName: customerId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+    # Metadata:
+    #   SamResourceId: AccountsTable
+  DeleteAccountFunctionDeleteAccountPermissionprod:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: DeleteAccountFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub:
+          - arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/DELETE/accounts/*
+          - __ApiId__:
+              Ref: BankManagementApi
+            __Stage__: "*"
+  GetTransactionByAccountFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Action:
+              - sts:AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: GetTransactionByAccountFunctionRolePolicy0
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Query
+                Resource:
+                  Fn::Sub: ${TransactionsTable.Arn}/index/AccountIdIndex
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+  AccountMaintenanceFunctionMonthlyAccountMaintenance:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: Run account maintenance at midnight UTC on the first day of every month
+      ScheduleExpression: cron(0 0 1 * ? *)
+      State: ENABLED
+      Targets:
+        - Arn:
+            Fn::GetAtt:
+              - AccountMaintenanceFunction
+              - Arn
+          Id: AccountMaintenanceFunctionMonthlyAccountMaintenanceLambdaTarget
+  BankManagementApi:
+    Type: AWS::ApiGateway::RestApi
+    # Metadata:
+    #   SamResourceId: BankManagementApi
+    Properties:
+      Body:
+        info:
+          version: "1.0"
+          title:
+            Ref: AWS::StackName
+        paths:
+          /transactions/account/{accountId}:
+            options:
+              x-amazon-apigateway-integration:
+                type: mock
+                requestTemplates:
+                  application/json: |
+                    {
+                      "statusCode" : 200
+                    }
+                responses:
+                  default:
+                    statusCode: "200"
+                    responseTemplates:
+                      application/json: |
+                        {}
+                    responseParameters:
+                      method.response.header.Access-Control-Allow-Origin: "'*'"
+                      method.response.header.Access-Control-Allow-Methods: "'GET,POST,PUT,DELETE,OPTIONS'"
+                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+              consumes:
+                - application/json
+              summary: CORS support
+              responses:
+                "200":
+                  headers:
+                    Access-Control-Allow-Origin:
+                      type: string
+                    Access-Control-Allow-Headers:
+                      type: string
+                    Access-Control-Allow-Methods:
+                      type: string
+                  description: Default response for CORS method
+              produces:
+                - application/json
+            get:
+              x-amazon-apigateway-integration:
+                httpMethod: POST
+                type: aws_proxy
+                uri:
+                  Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${GetTransactionByAccountFunction.Arn}/invocations
+              security:
+                - BankCognitoAuthorizer:
+                    - aws.cognito.signin.user.admin
+              responses: {}
+          /login:
+            post:
+              x-amazon-apigateway-integration:
+                httpMethod: POST
+                type: aws_proxy
+                uri:
+                  Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${LoginCustomerFunction.Arn}/invocations
+              responses: {}
+            options:
+              x-amazon-apigateway-integration:
+                type: mock
+                requestTemplates:
+                  application/json: |
+                    {
+                      "statusCode" : 200
+                    }
+                responses:
+                  default:
+                    statusCode: "200"
+                    responseTemplates:
+                      application/json: |
+                        {}
+                    responseParameters:
+                      method.response.header.Access-Control-Allow-Origin: "'*'"
+                      method.response.header.Access-Control-Allow-Methods: "'GET,POST,PUT,DELETE,OPTIONS'"
+                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+              consumes:
+                - application/json
+              summary: CORS support
+              responses:
+                "200":
+                  headers:
+                    Access-Control-Allow-Origin:
+                      type: string
+                    Access-Control-Allow-Headers:
+                      type: string
+                    Access-Control-Allow-Methods:
+                      type: string
+                  description: Default response for CORS method
+              produces:
+                - application/json
+          /transactions/{transactionId}:
+            options:
+              x-amazon-apigateway-integration:
+                type: mock
+                requestTemplates:
+                  application/json: |
+                    {
+                      "statusCode" : 200
+                    }
+                responses:
+                  default:
+                    statusCode: "200"
+                    responseTemplates:
+                      application/json: |
+                        {}
+                    responseParameters:
+                      method.response.header.Access-Control-Allow-Origin: "'*'"
+                      method.response.header.Access-Control-Allow-Methods: "'GET,POST,PUT,DELETE,OPTIONS'"
+                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+              consumes:
+                - application/json
+              summary: CORS support
+              responses:
+                "200":
+                  headers:
+                    Access-Control-Allow-Origin:
+                      type: string
+                    Access-Control-Allow-Headers:
+                      type: string
+                    Access-Control-Allow-Methods:
+                      type: string
+                  description: Default response for CORS method
+              produces:
+                - application/json
+            get:
+              x-amazon-apigateway-integration:
+                httpMethod: POST
+                type: aws_proxy
+                uri:
+                  Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${GetTransactionByIdFunction.Arn}/invocations
+              security:
+                - BankCognitoAuthorizer:
+                    - aws.cognito.signin.user.admin
+              responses: {}
+          /accounts:
+            post:
+              x-amazon-apigateway-integration:
+                httpMethod: POST
+                type: aws_proxy
+                uri:
+                  Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${CreateAccountFunction.Arn}/invocations
+              security:
+                - BankCognitoAuthorizer:
+                    - aws.cognito.signin.user.admin
+              responses: {}
+            options:
+              x-amazon-apigateway-integration:
+                type: mock
+                requestTemplates:
+                  application/json: |
+                    {
+                      "statusCode" : 200
+                    }
+                responses:
+                  default:
+                    statusCode: "200"
+                    responseTemplates:
+                      application/json: |
+                        {}
+                    responseParameters:
+                      method.response.header.Access-Control-Allow-Origin: "'*'"
+                      method.response.header.Access-Control-Allow-Methods: "'GET,POST,PUT,DELETE,OPTIONS'"
+                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+              consumes:
+                - application/json
+              summary: CORS support
+              responses:
+                "200":
+                  headers:
+                    Access-Control-Allow-Origin:
+                      type: string
+                    Access-Control-Allow-Headers:
+                      type: string
+                    Access-Control-Allow-Methods:
+                      type: string
+                  description: Default response for CORS method
+              produces:
+                - application/json
+            get:
+              x-amazon-apigateway-integration:
+                httpMethod: POST
+                type: aws_proxy
+                uri:
+                  Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${GetAccountsFunction.Arn}/invocations
+              security:
+                - BankCognitoAuthorizer:
+                    - aws.cognito.signin.user.admin
+              responses: {}
+          /accounts/{accountId}:
+            put:
+              x-amazon-apigateway-integration:
+                httpMethod: POST
+                type: aws_proxy
+                uri:
+                  Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${EditAccountFunction.Arn}/invocations
+              security:
+                - BankCognitoAuthorizer:
+                    - aws.cognito.signin.user.admin
+              responses: {}
+            delete:
+              x-amazon-apigateway-integration:
+                httpMethod: POST
+                type: aws_proxy
+                uri:
+                  Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${DeleteAccountFunction.Arn}/invocations
+              security:
+                - BankCognitoAuthorizer:
+                    - aws.cognito.signin.user.admin
+              responses: {}
+            options:
+              x-amazon-apigateway-integration:
+                type: mock
+                requestTemplates:
+                  application/json: |
+                    {
+                      "statusCode" : 200
+                    }
+                responses:
+                  default:
+                    statusCode: "200"
+                    responseTemplates:
+                      application/json: |
+                        {}
+                    responseParameters:
+                      method.response.header.Access-Control-Allow-Origin: "'*'"
+                      method.response.header.Access-Control-Allow-Methods: "'GET,POST,PUT,DELETE,OPTIONS'"
+                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+              consumes:
+                - application/json
+              summary: CORS support
+              responses:
+                "200":
+                  headers:
+                    Access-Control-Allow-Origin:
+                      type: string
+                    Access-Control-Allow-Headers:
+                      type: string
+                    Access-Control-Allow-Methods:
+                      type: string
+                  description: Default response for CORS method
+              produces:
+                - application/json
+            get:
+              x-amazon-apigateway-integration:
+                httpMethod: POST
+                type: aws_proxy
+                uri:
+                  Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${GetAccountByIdFunction.Arn}/invocations
+              security:
+                - BankCognitoAuthorizer:
+                    - aws.cognito.signin.user.admin
+              responses: {}
+          /transactions:
+            post:
+              x-amazon-apigateway-integration:
+                httpMethod: POST
+                type: aws_proxy
+                uri:
+                  Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${TransactionsFunction.Arn}/invocations
+              security:
+                - BankCognitoAuthorizer:
+                    - aws.cognito.signin.user.admin
+              responses: {}
+            options:
+              x-amazon-apigateway-integration:
+                type: mock
+                requestTemplates:
+                  application/json: |
+                    {
+                      "statusCode" : 200
+                    }
+                responses:
+                  default:
+                    statusCode: "200"
+                    responseTemplates:
+                      application/json: |
+                        {}
+                    responseParameters:
+                      method.response.header.Access-Control-Allow-Origin: "'*'"
+                      method.response.header.Access-Control-Allow-Methods: "'GET,POST,PUT,DELETE,OPTIONS'"
+                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+              consumes:
+                - application/json
+              summary: CORS support
+              responses:
+                "200":
+                  headers:
+                    Access-Control-Allow-Origin:
+                      type: string
+                    Access-Control-Allow-Headers:
+                      type: string
+                    Access-Control-Allow-Methods:
+                      type: string
+                  description: Default response for CORS method
+              produces:
+                - application/json
+            get:
+              x-amazon-apigateway-integration:
+                httpMethod: POST
+                type: aws_proxy
+                uri:
+                  Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${GetTransactionsFunction.Arn}/invocations
+              security:
+                - BankCognitoAuthorizer:
+                    - aws.cognito.signin.user.admin
+              responses: {}
+          /customers:
+            post:
+              x-amazon-apigateway-integration:
+                httpMethod: POST
+                type: aws_proxy
+                uri:
+                  Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${CreateCustomerFunction.Arn}/invocations
+              responses: {}
+            options:
+              x-amazon-apigateway-integration:
+                type: mock
+                requestTemplates:
+                  application/json: |
+                    {
+                      "statusCode" : 200
+                    }
+                responses:
+                  default:
+                    statusCode: "200"
+                    responseTemplates:
+                      application/json: |
+                        {}
+                    responseParameters:
+                      method.response.header.Access-Control-Allow-Origin: "'*'"
+                      method.response.header.Access-Control-Allow-Methods: "'GET,POST,PUT,DELETE,OPTIONS'"
+                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+              consumes:
+                - application/json
+              summary: CORS support
+              responses:
+                "200":
+                  headers:
+                    Access-Control-Allow-Origin:
+                      type: string
+                    Access-Control-Allow-Headers:
+                      type: string
+                    Access-Control-Allow-Methods:
+                      type: string
+                  description: Default response for CORS method
+              produces:
+                - application/json
+            get:
+              x-amazon-apigateway-integration:
+                httpMethod: POST
+                type: aws_proxy
+                uri:
+                  Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${GetCustomersFunction.Arn}/invocations
+              security:
+                - BankCognitoAuthorizer:
+                    - aws.cognito.signin.user.admin
+              responses: {}
+          /customers/{customerId}:
+            put:
+              x-amazon-apigateway-integration:
+                httpMethod: POST
+                type: aws_proxy
+                uri:
+                  Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${EditCustomerFunction.Arn}/invocations
+              security:
+                - BankCognitoAuthorizer:
+                    - aws.cognito.signin.user.admin
+              responses: {}
+            delete:
+              x-amazon-apigateway-integration:
+                httpMethod: POST
+                type: aws_proxy
+                uri:
+                  Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${DeleteCustomerFunction.Arn}/invocations
+              security:
+                - BankCognitoAuthorizer:
+                    - aws.cognito.signin.user.admin
+              responses: {}
+            options:
+              x-amazon-apigateway-integration:
+                type: mock
+                requestTemplates:
+                  application/json: |
+                    {
+                      "statusCode" : 200
+                    }
+                responses:
+                  default:
+                    statusCode: "200"
+                    responseTemplates:
+                      application/json: |
+                        {}
+                    responseParameters:
+                      method.response.header.Access-Control-Allow-Origin: "'*'"
+                      method.response.header.Access-Control-Allow-Methods: "'GET,POST,PUT,DELETE,OPTIONS'"
+                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+              consumes:
+                - application/json
+              summary: CORS support
+              responses:
+                "200":
+                  headers:
+                    Access-Control-Allow-Origin:
+                      type: string
+                    Access-Control-Allow-Headers:
+                      type: string
+                    Access-Control-Allow-Methods:
+                      type: string
+                  description: Default response for CORS method
+              produces:
+                - application/json
+            get:
+              x-amazon-apigateway-integration:
+                httpMethod: POST
+                type: aws_proxy
+                uri:
+                  Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${GetCustomerByIdFunction.Arn}/invocations
+              security:
+                - BankCognitoAuthorizer:
+                    - aws.cognito.signin.user.admin
+              responses: {}
+        swagger: "2.0"
+        securityDefinitions:
+          BankCognitoAuthorizer:
+            in: header
+            type: apiKey
+            name: Authorization
+            x-amazon-apigateway-authorizer:
+              providerARNs:
+                - Fn::GetAtt:
+                    - BankUserPool
+                    - Arn
+              type: cognito_user_pools
+            x-amazon-apigateway-authtype: cognito_user_pools
+      Description: Bank Management REST API
+      Name: BankManagementAPI
+      Parameters:
+        endpointConfigurationTypes: REGIONAL
+      EndpointConfiguration:
+        Types:
+          - REGIONAL
+  CustomerUserGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: CUSTOMER
+      Description: Bank customers
+      UserPoolId:
+        Ref: BankUserPool
+      Precedence: 2
+    # Metadata:
+    #   SamResourceId: CustomerUserGroup
+  GetCustomerByIdFunction:
+    Type: AWS::Lambda::Function
+    # Metadata:
+    #   BuildMethod: esbuild
+    #   BuildProperties:
+    #     Bundle: true
+    #     EntryPoints:
+    #       - src/lambda/customers/getCustomerById.ts
+    #     Format: cjs
+    #     Minify: false
+    #     Sourcemap: true
+    #     Target: es2022
+    #   SamResourceId: GetCustomerByIdFunction
+    Properties:
+      Code:
+        S3Bucket: bank-management-cfn-artifacts-2026
+        S3Key: lambda-packages/GetCustomerById.zip
+      FunctionName: GetCustomerById
+      Handler: getCustomerById.handler
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - GetCustomerByIdFunctionRole
+          - Arn
+      Runtime: nodejs24.x
+      Timeout: 30
+      Environment:
+        Variables:
+          CUSTOMERS_TABLE:
+            Ref: CustomersTable
+          ACCOUNTS_TABLE:
+            Ref: AccountsTable
+          NODE_OPTIONS: " --enable-source-maps"
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+      Architectures:
+        - x86_64
+  DeleteCustomerFunctionDeleteCustomerPermissionprod:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: DeleteCustomerFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub:
+          - arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/DELETE/customers/*
+          - __ApiId__:
+              Ref: BankManagementApi
+            __Stage__: "*"
+  GetCustomerByIdFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Action:
+              - sts:AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: GetCustomerByIdFunctionRolePolicy0
+          PolicyDocument:
+            Statement:
+              - Action:
+                  - dynamodb:GetItem
+                  - dynamodb:Scan
+                  - dynamodb:Query
+                  - dynamodb:BatchGetItem
+                  - dynamodb:DescribeTable
+                Effect: Allow
+                Resource:
+                  - Fn::Sub:
+                      - arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}
+                      - tableName:
+                          Ref: CustomersTable
+                  - Fn::Sub:
+                      - arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}/index/*
+                      - tableName:
+                          Ref: CustomersTable
+        - PolicyName: GetCustomerByIdFunctionRolePolicy1
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Query
+                Resource:
+                  Fn::Sub: ${AccountsTable.Arn}/index/CustomerIdIndex
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+  BankUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: BankManagementUserPool
+      UsernameAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+      Schema:
+        - Name: role
+          AttributeDataType: String
+          Mutable: true
+          StringAttributeConstraints:
+            MinLength: "1"
+            MaxLength: "20"
+    # Metadata:
+    #   SamResourceId: BankUserPool
+  LoginCustomerFunction:
+    Type: AWS::Lambda::Function
+    # Metadata:
+    #   BuildMethod: esbuild
+    #   BuildProperties:
+    #     Bundle: true
+    #     EntryPoints:
+    #       - src/lambda/login/loginCustomer.ts
+    #     Format: cjs
+    #     Minify: false
+    #     Sourcemap: true
+    #     Target: es2022
+    #   SamResourceId: LoginCustomerFunction
+    Properties:
+      Code:
+        S3Bucket: bank-management-cfn-artifacts-2026
+        S3Key: lambda-packages/LoginCustomer.zip
+      FunctionName: LoginCustomer
+      Handler: loginCustomer.handler
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - LoginCustomerFunctionRole
+          - Arn
+      Runtime: nodejs24.x
+      Timeout: 30
+      Environment:
+        Variables:
+          COGNITO_APP_CLIENT_ID:
+            Ref: BankUserPoolClient
+          RSA_PRIVATE_KEY_SECRET_ARN:
+            Ref: RSAPrivateKeySecret
+          NODE_OPTIONS: " --enable-source-maps"
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+      Architectures:
+        - x86_64
+  SESEmailIdentity:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: demobank.notifications@gmail.com
+    # Metadata:
+    #   SamResourceId: SESEmailIdentity
+  GetTransactionsFunction:
+    Type: AWS::Lambda::Function
+    # Metadata:
+    #   BuildMethod: esbuild
+    #   BuildProperties:
+    #     Bundle: true
+    #     EntryPoints:
+    #       - src/lambda/transactions/GetTransactions.ts
+    #     Format: cjs
+    #     Minify: false
+    #     Sourcemap: true
+    #     Target: es2022
+    #   SamResourceId: GetTransactionsFunction
+    Properties:
+      Code:
+        S3Bucket: bank-management-cfn-artifacts-2026
+        S3Key: lambda-packages/GetTransactions.zip
+      FunctionName: GetTransactions
+      Handler: getTransactions.handler
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - GetTransactionsFunctionRole
+          - Arn
+      Runtime: nodejs24.x
+      Timeout: 30
+      Environment:
+        Variables:
+          TRANSACTIONS_TABLE:
+            Ref: TransactionsTable
+          CUSTOMERS_TABLE:
+            Ref: CustomersTable
+          NODE_OPTIONS: " --enable-source-maps"
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+      Architectures:
+        - x86_64
+  GetTransactionByAccountFunctionGetTransactionByAccountPermissionprod:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: GetTransactionByAccountFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub:
+          - arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/GET/transactions/account/*
+          - __ApiId__:
+              Ref: BankManagementApi
+            __Stage__: "*"
+  GetAccountByIdFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Action:
+              - sts:AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: GetAccountByIdFunctionRolePolicy0
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource:
+                  Fn::GetAtt:
+                    - AccountsTable
+                    - Arn
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+  CreateCustomerFunctionRegisterCustomerPermissionprod:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: CreateCustomerFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub:
+          - arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/POST/customers
+          - __ApiId__:
+              Ref: BankManagementApi
+            __Stage__: "*"
+  EditAccountFunction:
+    Type: AWS::Lambda::Function
+    # Metadata:
+    #   BuildMethod: esbuild
+    #   BuildProperties:
+    #     Bundle: true
+    #     EntryPoints:
+    #       - src/lambda/accounts/EditAccount.ts
+    #     Format: cjs
+    #     Minify: false
+    #     Target: es2022
+    #   SamResourceId: EditAccountFunction
+    Properties:
+      Code:
+        S3Bucket: bank-management-cfn-artifacts-2026
+        S3Key: lambda-packages/EditAccount.zip
+      FunctionName: EditAccount
+      Handler: editAccount.handler
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - EditAccountFunctionRole
+          - Arn
+      Runtime: nodejs24.x
+      Timeout: 30
+      Environment:
+        Variables:
+          ACCOUNTS_TABLE:
+            Ref: AccountsTable
+          SES_FROM_EMAIL: demobank.notifications@gmail.com
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+      Architectures:
+        - x86_64
+  GetTransactionsFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Action:
+              - sts:AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: GetTransactionsFunctionRolePolicy0
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Query
+                Resource:
+                  Fn::Sub: ${CustomersTable.Arn}/index/CognitoSubIndex
+              - Effect: Allow
+                Action:
+                  - dynamodb:Scan
+                Resource:
+                  Fn::GetAtt:
+                    - TransactionsTable
+                    - Arn
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+  BankManagementApiDeploymentb813d7403d:
+    Type: AWS::ApiGateway::Deployment
+    Properties:
+      Description: "RestApi deployment id: b813d7403d5a08ab07cdb97e33f1a48688dfaa19"
+      RestApiId:
+        Ref: BankManagementApi
+      StageName: Stage
+  EditCustomerFunction:
+    Type: AWS::Lambda::Function
+    # Metadata:
+    #   BuildMethod: esbuild
+    #   BuildProperties:
+    #     Bundle: true
+    #     EntryPoints:
+    #       - src/lambda/customers/editCustomer.ts
+    #     Format: cjs
+    #     Minify: false
+    #     Sourcemap: true
+    #     Target: es2022
+    #   SamResourceId: EditCustomerFunction
+    Properties:
+      Code:
+        S3Bucket: bank-management-cfn-artifacts-2026
+        S3Key: lambda-packages/EditCustomer.zip
+      FunctionName: EditCustomer
+      Handler: editCustomer.handler
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - EditCustomerFunctionRole
+          - Arn
+      Runtime: nodejs24.x
+      Timeout: 30
+      Environment:
+        Variables:
+          CUSTOMERS_TABLE:
+            Ref: CustomersTable
+          SES_FROM_EMAIL: demobank.notifications@gmail.com
+          NODE_OPTIONS: " --enable-source-maps"
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+      Architectures:
+        - x86_64
+  BankManagementApiprodStage:
+    Type: AWS::ApiGateway::Stage
+    Properties:
+      DeploymentId:
+        Ref: BankManagementApiDeploymentb813d7403d
+      RestApiId:
+        Ref: BankManagementApi
+      StageName: prod
+  AdminUserGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: ADMIN
+      Description: Bank administrators
+      UserPoolId:
+        Ref: BankUserPool
+      Precedence: 1
+    # Metadata:
+    #   SamResourceId: AdminUserGroup
+  GetCustomersFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Action:
+              - sts:AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: GetCustomersFunctionRolePolicy0
+          PolicyDocument:
+            Statement:
+              - Action:
+                  - dynamodb:GetItem
+                  - dynamodb:Scan
+                  - dynamodb:Query
+                  - dynamodb:BatchGetItem
+                  - dynamodb:DescribeTable
+                Effect: Allow
+                Resource:
+                  - Fn::Sub:
+                      - arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}
+                      - tableName:
+                          Ref: CustomersTable
+                  - Fn::Sub:
+                      - arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}/index/*
+                      - tableName:
+                          Ref: CustomersTable
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+  GetTransactionByIdFunctionGetTransactionByIdPermissionprod:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: GetTransactionByIdFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub:
+          - arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/GET/transactions/*
+          - __ApiId__:
+              Ref: BankManagementApi
+            __Stage__: "*"
+  GetAccountsFunction:
+    Type: AWS::Lambda::Function
+    # Metadata:
+    #   BuildMethod: esbuild
+    #   BuildProperties:
+    #     Bundle: true
+    #     EntryPoints:
+    #       - src/lambda/accounts/GetAccounts.ts
+    #     Format: cjs
+    #     Minify: false
+    #     Sourcemap: true
+    #     Target: es2022
+    #   SamResourceId: GetAccountsFunction
+    Properties:
+      Code:
+        S3Bucket: bank-management-cfn-artifacts-2026
+        S3Key: lambda-packages/GetAccounts.zip
+      FunctionName: GetAccounts
+      Handler: getAccounts.handler
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - GetAccountsFunctionRole
+          - Arn
+      Runtime: nodejs24.x
+      Timeout: 30
+      Environment:
+        Variables:
+          CUSTOMERS_TABLE:
+            Ref: CustomersTable
+          ACCOUNTS_TABLE:
+            Ref: AccountsTable
+          NODE_OPTIONS: " --enable-source-maps"
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
+      Architectures:
+        - x86_64
+  LoginCustomerFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Action:
+              - sts:AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: LoginCustomerFunctionRolePolicy0
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                Resource:
+                  Ref: RSAPrivateKeySecret
+      Tags:
+        - Key: lambda:createdBy
+          Value: SAM
